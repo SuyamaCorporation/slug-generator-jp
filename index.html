@@ -1,0 +1,328 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>URLスラッグ生成（日本語→kebab） — アプリ工場 #172</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<style>
+  body { font-family: -apple-system, "Hiragino Sans", "Yu Gothic", sans-serif; }
+  input:focus, textarea:focus { outline: none; box-shadow: 0 0 0 3px rgba(99,102,241,0.35); }
+  @keyframes pop { 0% { transform: scale(0.96); opacity: 0; } 100% { transform: scale(1); opacity: 1; } }
+  .pop { animation: pop 0.25s ease both; }
+  .slug-box { transition: background-color 0.2s ease, border-color 0.2s ease; }
+  .copied { background-color: #d1fae5 !important; border-color: #10b981 !important; }
+  @keyframes flash { 0% { background: #fde68a; } 100% { background: transparent; } }
+  .flash { animation: flash 0.6s ease; }
+</style>
+</head>
+<body class="bg-gradient-to-br from-indigo-50 via-sky-50 to-cyan-50 min-h-screen">
+
+<header class="bg-gradient-to-r from-indigo-600 via-blue-600 to-sky-600 text-white shadow-xl">
+  <div class="max-w-4xl mx-auto px-6 py-12">
+    <div class="flex items-center gap-3 mb-3">
+      <span class="text-4xl">🔗</span>
+      <span class="text-sm bg-white/20 px-3 py-1 rounded-full">アプリ工場 #172</span>
+    </div>
+    <h1 class="text-4xl md:text-5xl font-bold mb-3">URLスラッグ生成</h1>
+    <p class="text-indigo-100 text-lg">日本語タイトルをヘボン式ローマ字 + kebab-case の URL スラッグに即変換。</p>
+  </div>
+</header>
+
+<main class="max-w-4xl mx-auto px-6 py-10 space-y-8">
+
+  <div id="loadIndicator" class="hidden text-sm text-indigo-700 bg-indigo-100 border border-indigo-200 rounded-lg px-4 py-2" role="status">
+    💾 履歴を復元しました
+  </div>
+
+  <section class="bg-white rounded-2xl shadow-lg p-6 md:p-8">
+    <label for="titleInput" class="block text-lg font-semibold text-slate-700 mb-3">📝 タイトルを入力</label>
+    <input id="titleInput" type="text" aria-label="変換するタイトル" placeholder="例: 春の新作レシピ 2026" class="w-full px-4 py-3 text-lg border-2 border-slate-200 rounded-xl transition" />
+
+    <div class="grid grid-cols-2 md:grid-cols-4 gap-3 mt-4 text-sm">
+      <label class="flex items-center gap-2"><input id="optLower" type="checkbox" checked class="w-4 h-4" /> 小文字化</label>
+      <label class="flex items-center gap-2"><input id="optDedupe" type="checkbox" checked class="w-4 h-4" /> 重複回避(-2)</label>
+      <label class="flex items-center gap-2"><input id="optStrip" type="checkbox" checked class="w-4 h-4" /> 記号除去</label>
+      <label class="flex items-center gap-2">
+        <span class="text-slate-500">最大長</span>
+        <input id="optMax" type="number" min="10" max="200" value="60" class="w-16 px-2 py-1 border-2 border-slate-200 rounded" />
+      </label>
+    </div>
+
+    <div class="flex flex-wrap gap-2 mt-4">
+      <button data-sample="春の新作レシピ 2026" class="sampleBtn px-3 py-1.5 text-sm bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg transition">春の新作レシピ 2026</button>
+      <button data-sample="プログラミング入門コース" class="sampleBtn px-3 py-1.5 text-sm bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg transition">プログラミング入門コース</button>
+      <button data-sample="東京観光ガイド 2026年版" class="sampleBtn px-3 py-1.5 text-sm bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg transition">東京観光ガイド 2026年版</button>
+      <button data-sample="Hello World 入門編" class="sampleBtn px-3 py-1.5 text-sm bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg transition">Hello World 入門編</button>
+    </div>
+  </section>
+
+  <section class="bg-white rounded-2xl shadow-lg p-6 md:p-8">
+    <div class="flex items-center justify-between mb-3">
+      <h2 class="text-lg font-semibold text-slate-700">✨ 生成スラッグ</h2>
+      <span id="slugLenBadge" class="text-xs bg-slate-100 px-3 py-1 rounded-full text-slate-600">0 文字</span>
+    </div>
+    <div id="slugBox" class="slug-box border-2 border-indigo-200 bg-indigo-50/50 rounded-xl px-4 py-4 font-mono text-lg text-slate-800 break-all min-h-[3.5rem] select-all" aria-live="polite">—</div>
+    <div class="flex flex-wrap gap-3 mt-4">
+      <button id="copyBtn" aria-label="スラッグをコピー" class="px-5 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold rounded-lg shadow transition active:scale-95">📋 コピー</button>
+      <button id="markUsedBtn" aria-label="使用済みにする" class="px-5 py-2.5 bg-emerald-500 hover:bg-emerald-600 text-white font-semibold rounded-lg shadow transition active:scale-95">✓ 使用済みに追加</button>
+      <button id="urlPreviewBtn" aria-label="URLプレビュー" class="px-5 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold rounded-lg shadow transition active:scale-95">🌐 URL例</button>
+    </div>
+    <div id="urlPreview" class="hidden mt-3 text-sm text-slate-600 bg-slate-50 rounded-lg px-3 py-2 font-mono break-all"></div>
+  </section>
+
+  <section class="bg-white rounded-2xl shadow-lg p-6 md:p-8">
+    <div class="flex items-center justify-between mb-3">
+      <h2 class="text-lg font-semibold text-slate-700">📚 使用済み履歴</h2>
+      <button id="clearHistBtn" class="text-xs px-3 py-1 bg-rose-100 hover:bg-rose-200 text-rose-700 rounded-full transition">全削除</button>
+    </div>
+    <div id="historyList" class="space-y-2"></div>
+    <div id="historyEmpty" class="text-center text-slate-400 py-6">まだ使用済みスラッグはありません</div>
+  </section>
+
+  <section class="bg-white rounded-2xl shadow p-6 text-sm text-slate-600">
+    <h2 class="font-semibold text-slate-800 mb-2">ℹ️ 変換ロジック</h2>
+    <ul class="list-disc list-inside space-y-1">
+      <li>カタカナ/ひらがな → ヘボン式ローマ字（拗音 きゃ→kya, 促音 っ→次子音二重化）</li>
+      <li>漢字は無視（除去）。英数字はそのまま保持</li>
+      <li>記号/空白 → ハイフンに置換、連続ハイフンは1つに統合</li>
+      <li>履歴と重複時は -2, -3 ... サフィックス自動付与</li>
+    </ul>
+  </section>
+</main>
+
+<footer class="text-center text-slate-500 text-sm py-8">
+  アプリ工場 #172 · URLスラッグ生成 · MIT License
+</footer>
+
+<script>
+  const STORAGE_KEY = 'app-factory-slug-generator-jp-v1';
+  const $ = id => document.getElementById(id);
+
+  // ヘボン式変換テーブル（拗音・促音対応）
+  const HEPBURN = {
+    'きゃ':'kya','きゅ':'kyu','きょ':'kyo','しゃ':'sha','しゅ':'shu','しょ':'sho',
+    'ちゃ':'cha','ちゅ':'chu','ちょ':'cho','にゃ':'nya','にゅ':'nyu','にょ':'nyo',
+    'ひゃ':'hya','ひゅ':'hyu','ひょ':'hyo','みゃ':'mya','みゅ':'myu','みょ':'myo',
+    'りゃ':'rya','りゅ':'ryu','りょ':'ryo','ぎゃ':'gya','ぎゅ':'gyu','ぎょ':'gyo',
+    'じゃ':'ja','じゅ':'ju','じょ':'jo','びゃ':'bya','びゅ':'byu','びょ':'byo',
+    'ぴゃ':'pya','ぴゅ':'pyu','ぴょ':'pyo',
+    'あ':'a','い':'i','う':'u','え':'e','お':'o',
+    'か':'ka','き':'ki','く':'ku','け':'ke','こ':'ko',
+    'さ':'sa','し':'shi','す':'su','せ':'se','そ':'so',
+    'た':'ta','ち':'chi','つ':'tsu','て':'te','と':'to',
+    'な':'na','に':'ni','ぬ':'nu','ね':'ne','の':'no',
+    'は':'ha','ひ':'hi','ふ':'fu','へ':'he','ほ':'ho',
+    'ま':'ma','み':'mi','む':'mu','め':'me','も':'mo',
+    'や':'ya','ゆ':'yu','よ':'yo',
+    'ら':'ra','り':'ri','る':'ru','れ':'re','ろ':'ro',
+    'わ':'wa','を':'o','ん':'n',
+    'が':'ga','ぎ':'gi','ぐ':'gu','げ':'ge','ご':'go',
+    'ざ':'za','じ':'ji','ず':'zu','ぜ':'ze','ぞ':'zo',
+    'だ':'da','ぢ':'ji','づ':'zu','で':'de','ど':'do',
+    'ば':'ba','び':'bi','ぶ':'bu','べ':'be','ぼ':'bo',
+    'ぱ':'pa','ぴ':'pi','ぷ':'pu','ぺ':'pe','ぽ':'po',
+    'ー':''
+  };
+
+  // カタカナ→ひらがな
+  function kataToHira(s) {
+    return s.replace(/[ァ-ヶ]/g, ch => String.fromCharCode(ch.charCodeAt(0) - 0x60));
+  }
+
+  function toRomaji(text) {
+    text = kataToHira(text);
+    let out = '';
+    let i = 0;
+    while (i < text.length) {
+      const two = text.substr(i, 2);
+      // 促音 っ
+      if (text[i] === 'っ') {
+        const next2 = text.substr(i+1, 2);
+        const next1 = text[i+1];
+        const nextRoma = HEPBURN[next2] || HEPBURN[next1] || '';
+        if (nextRoma) {
+          // ch の場合は tch, それ以外は最初の子音重ね
+          const first = nextRoma[0] === 'c' ? 't' : nextRoma[0];
+          out += first;
+        }
+        i++;
+        continue;
+      }
+      if (HEPBURN[two]) { out += HEPBURN[two]; i += 2; continue; }
+      const one = text[i];
+      if (HEPBURN[one] !== undefined) { out += HEPBURN[one]; i++; continue; }
+      // 漢字 (CJK Unified)
+      if (/[一-鿿]/.test(one)) { out += ' '; i++; continue; }
+      // 英数字保持
+      if (/[A-Za-z0-9]/.test(one)) { out += one; i++; continue; }
+      // 全角英数→半角
+      if (/[Ａ-Ｚａ-ｚ０-９]/.test(one)) {
+        out += String.fromCharCode(one.charCodeAt(0) - 0xFEE0);
+        i++;
+        continue;
+      }
+      // それ以外（句読点・空白等）→ スペース
+      out += ' ';
+      i++;
+    }
+    return out;
+  }
+
+  function slugify(text, opts) {
+    if (!text) return '';
+    let s = toRomaji(text);
+    if (opts.strip) s = s.replace(/[^A-Za-z0-9\s-]/g, ' ');
+    if (opts.lower) s = s.toLowerCase();
+    s = s.replace(/\s+/g, '-').replace(/-+/g, '-').replace(/^-|-$/g, '');
+    if (opts.max && s.length > opts.max) {
+      s = s.substr(0, opts.max).replace(/-[^-]*$/, '') || s.substr(0, opts.max);
+      s = s.replace(/-+$/, '');
+    }
+    return s;
+  }
+
+  function dedupe(base, used) {
+    if (!base) return '';
+    if (!used.includes(base)) return base;
+    for (let n = 2; n < 1000; n++) {
+      const cand = `${base}-${n}`;
+      if (!used.includes(cand)) return cand;
+    }
+    return base;
+  }
+
+  let history = [];
+  let currentSlug = '';
+
+  function render() {
+    const title = $('titleInput').value;
+    const opts = {
+      lower: $('optLower').checked,
+      strip: $('optStrip').checked,
+      max: Math.max(10, Math.min(200, parseInt($('optMax').value, 10) || 60))
+    };
+    let base = slugify(title, opts);
+    if ($('optDedupe').checked) base = dedupe(base, history);
+    currentSlug = base;
+    const box = $('slugBox');
+    box.textContent = base || '—';
+    box.classList.toggle('text-slate-300', !base);
+    $('slugLenBadge').textContent = `${base.length} 文字`;
+    save();
+  }
+
+  function renderHistory() {
+    const list = $('historyList');
+    list.innerHTML = '';
+    $('historyEmpty').classList.toggle('hidden', history.length > 0);
+    history.slice().reverse().forEach((s, idx) => {
+      const row = document.createElement('div');
+      row.className = 'pop flex items-center justify-between gap-2 bg-slate-50 rounded-lg px-3 py-2';
+      row.innerHTML = `
+        <code class="font-mono text-sm text-slate-700 break-all">${s.replace(/[<>&]/g, c => ({'<':'&lt;','>':'&gt;','&':'&amp;'}[c]))}</code>
+        <button data-real-i="${history.length - 1 - idx}" class="delHistBtn text-xs px-2 py-1 bg-rose-100 hover:bg-rose-200 text-rose-700 rounded transition">削除</button>
+      `;
+      list.appendChild(row);
+    });
+    list.querySelectorAll('.delHistBtn').forEach(b => {
+      b.addEventListener('click', e => {
+        const i = +e.currentTarget.dataset.realI;
+        history.splice(i, 1);
+        save();
+        renderHistory();
+        render();
+      });
+    });
+  }
+
+  function save() {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify({
+        title: $('titleInput').value,
+        history,
+        opts: { lower: $('optLower').checked, dedupe: $('optDedupe').checked, strip: $('optStrip').checked, max: $('optMax').value }
+      }));
+    } catch(e) {}
+  }
+
+  function load() {
+    try {
+      const s = JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null');
+      if (s) {
+        $('titleInput').value = s.title || '';
+        history = Array.isArray(s.history) ? s.history : [];
+        if (s.opts) {
+          $('optLower').checked = s.opts.lower !== false;
+          $('optDedupe').checked = s.opts.dedupe !== false;
+          $('optStrip').checked = s.opts.strip !== false;
+          if (s.opts.max) $('optMax').value = s.opts.max;
+        }
+        $('loadIndicator').classList.remove('hidden');
+        setTimeout(() => $('loadIndicator').classList.add('hidden'), 2500);
+      }
+    } catch(e) {}
+  }
+
+  ['input','change'].forEach(ev => {
+    $('titleInput').addEventListener(ev, render);
+    ['optLower','optDedupe','optStrip','optMax'].forEach(id => $(id).addEventListener(ev, render));
+  });
+
+  document.querySelectorAll('.sampleBtn').forEach(b => {
+    b.addEventListener('click', () => { $('titleInput').value = b.dataset.sample; render(); });
+  });
+
+  $('copyBtn').addEventListener('click', async () => {
+    if (!currentSlug) return;
+    try {
+      await navigator.clipboard.writeText(currentSlug);
+    } catch(e) {
+      // fallback
+      const ta = document.createElement('textarea');
+      ta.value = currentSlug;
+      document.body.appendChild(ta);
+      ta.select();
+      try { document.execCommand('copy'); } catch(_) {}
+      document.body.removeChild(ta);
+    }
+    const box = $('slugBox');
+    box.classList.add('copied');
+    setTimeout(() => box.classList.remove('copied'), 900);
+  });
+
+  $('markUsedBtn').addEventListener('click', () => {
+    if (!currentSlug) return;
+    if (!history.includes(currentSlug)) {
+      history.push(currentSlug);
+      save();
+      renderHistory();
+      render();
+    }
+  });
+
+  $('urlPreviewBtn').addEventListener('click', () => {
+    const p = $('urlPreview');
+    if (!currentSlug) { p.classList.add('hidden'); return; }
+    p.textContent = `https://example.com/posts/${currentSlug}/`;
+    p.classList.remove('hidden');
+    p.classList.add('flash');
+    setTimeout(() => p.classList.remove('flash'), 700);
+  });
+
+  $('clearHistBtn').addEventListener('click', () => {
+    if (history.length === 0) return;
+    if (confirm('使用済み履歴を全て削除しますか?')) {
+      history = [];
+      save();
+      renderHistory();
+      render();
+    }
+  });
+
+  load();
+  renderHistory();
+  render();
+</script>
+</body>
+</html>
